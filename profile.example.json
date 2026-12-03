@@ -1,0 +1,28 @@
+{
+  "name": "Your Name",
+  "university": "",
+  "graduation": "",
+  "gpa": "",
+  "education": "",
+  "portfolio": "",
+  "experience": "",
+  "skills": [
+    "Python",
+    "SQL",
+    "REST APIs"
+  ],
+  "projects": [],
+  "workAuthorization": "",
+  "preferredLocation": "San Francisco Bay Area",
+  "secondaryLocation": "New York City",
+  "otherUS": true,
+  "remote": true,
+  "maxYears": 3,
+  "roles": [
+    "Software Engineer",
+    "Backend Engineer",
+    "Data Engineer",
+    "AI Engineer",
+    "Data Analyst"
+  ]
+}
