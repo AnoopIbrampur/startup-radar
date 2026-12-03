@@ -9,11 +9,6 @@ const shapes = {
   search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   chevron:'<path d="m9 6 6 6-6 6"/>',
   refresh:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6m-16 0 2 6a7 7 0 0 0 12-1"/>',
-  building:'<path d="M3 21h18M5 21V8l7-4v17m0-12h7v12M8 10v1m0 3v1m7-3v1m0 3v1"/>',
-  spark:'<path d="m12 2 2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z"/>',
-  trend:'<path d="m3 18 6-6 4 3 7-9m-6 0h6v6"/>',
-  pulse:'<path d="M2 12h5l3-6 4 12 3-6h5"/>',
-  users:'<circle cx="9" cy="8" r="3"/><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-13a3 3 0 0 1 0 6m4 7v-2a4 4 0 0 0-3-4"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v.1"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
@@ -108,31 +103,32 @@ function updateRefreshChrome({run,syncing,lastSuccess}) {
 function metrics() {
   const data=state.data.metrics;
   const entries=[
-    ['tracked','Companies tracked','Across monitored sources','building','indigo','radar','all'],
-    ['matches','High-fit roles','Role score of 65 or higher','spark','mint','roles','high'],
-    ['funding','Recently funded','Reports from the last 180 days','trend','blue','radar','funding'],
-    ['saved','On your watchlist','Saved for follow-up','bookmark','amber','saved','all'],
+    ['tracked','Companies tracked','Monitoring public hiring sources','radar','all'],
+    ['matches','High-fit roles','Role score of 65 or higher','roles','high'],
+    ['funding','Recently funded','Reports from the last 180 days','radar','funding'],
+    ['saved','On your watchlist','Saved companies','saved','all'],
   ];
-  return `<div class="metrics">${entries.map(([key,label,sub,glyph,tone,page,filter])=>
-  `<button type="button" class="metric" data-action="metric" ${attr('target',page)} ${attr('value',filter)}>
-    <span class="metric-icon tone-${tone}">${icon(glyph)}</span><span><span class="metric-label">${label}</span><strong class="metric-value">${fmt.format(data[key])}</strong><small>${sub}</small></span></button>`).join('')}</div>`;
+  return `<div class="metrics" role="group" aria-label="Radar summary">${entries.map(([key,label,hint,page,filter])=>
+  `<button type="button" class="metric" data-action="metric" ${attr('target',page)} ${attr('value',filter)} title="${hint}">
+    <strong class="metric-value">${fmt.format(data[key])}</strong><span class="metric-label">${label}</span></button>`).join('')}</div>`;
 }
 function feedEntry(item) {
-  const [glyph,tone]=item.kind==='funding'?['trend','mint']:item.kind==='founder'?['users','indigo']:['briefcase','blue'];
-  return `<li class="feed-entry"><span class="feed-icon tone-${tone}">${icon(glyph)}</span><div>
+  const label=labels[item.kind];
+  const fullDate=date(item.date);
+  return `<li class="feed-entry">
+    <span class="feed-meta">${esc(label)} <time datetime="${esc(item.date)}">${fullDate}</time></span>
     <strong>${esc(item.companyName)}</strong>
-    <div class="role-small">${esc(item.title)}</div>
-    <div class="role-small">${esc(labels[item.kind])} · ${date(item.date)}</div>
-    ${ext(item.url,'Source')}
-  </div></li>`;
+    ${ext(item.url,item.title,'feed-story')}
+  </li>`;
 }
 function feed() {
-  const list=state.data.signals.filter(s=>state.filter==='funding' ? s.kind==='funding' : true).slice(0,4);
-  return `<div class="right-stack"><section class="panel">
-  <header class="panel-title"><div><h2>Signal feed</h2><p>Funding and public hiring activity</p></div><span class="sub-tag">LATEST</span></header>
-  ${list.length?`<ul class="feed-list">${list.map(feedEntry).join('')}</ul>`:empty('No recent signals','Funding reports and community hiring posts appear after a successful refresh.')}
-  <a class="feed-footer" href="#signals">View signal feed</a></section>
-  <section class="method-card"><h3>${icon('info')} How fit is scored</h3><p>Role alignment, seniority, skills, location, and public hiring evidence contribute to each score. Open a company for the breakdown.</p></section></div>`;
+  const list=state.data.signals.filter(s=>state.filter==='funding'?s.kind==='funding':true).slice(0,4);
+  return `<aside class="overview-feed" aria-labelledby="recent-signals">
+    <header class="panel-title"><h2 id="recent-signals">Recent signals</h2></header>
+    ${list.length?`<ul class="feed-list">${list.map(feedEntry).join('')}</ul>`:
+      empty('No recent signals','New funding and hiring reports appear after a successful refresh.')}
+    <a class="feed-footer" href="#signals">View all signals</a>
+  </aside>`;
 }
 function currentCompanyRows() {
   const term=state.query.trim().toLowerCase();
@@ -164,30 +160,30 @@ function companyRows() {
   const all=currentCompanyRows();
   state.companyPage=Math.max(0,Math.min(state.companyPage,Math.ceil(all.length/pageSize)-1));
   const rows=all.slice(state.companyPage*pageSize,(state.companyPage+1)*pageSize);
+  const signals = tags => tags.filter(t=>!/technical openings?$/.test(t)||t.startsWith('+')).slice(0,2);
   if(!rows.length && state.filter==='funding' && state.page==='radar') {
     return state.query.trim()
       ? empty('No funded companies match your search','Clear the search to see the funding announcements already captured.',btn('clear-search','Clear search','soft'))
       : empty('No funding rounds captured in the last 180 days','Check the funding feeds in Data sources.','<a href="#sources" class="button soft">Data sources</a>');
   }
   if(!rows.length) return empty(state.page==='saved' && !state.data.metrics.saved?'Your watchlist is empty':'No companies match',state.page==='saved'&&!state.data.metrics.saved?'Save a company from the radar to revisit its roles and signals here.':'Try a different filter or check source status.',state.page==='saved'?'<a href="#radar" class="button soft">Explore companies</a>':'');
-  return `<div class="table-wrap"><table class="company-table"><thead><tr><th scope="col">Company</th><th scope="col">${state.filter==='funding'?'Funding announcement':'Top role'}</th><th scope="col">Signals</th><th scope="col">Fit</th><th scope="col"><span class="visually-hidden">Watchlist</span></th></tr></thead><tbody>
-   ${rows.map(c=>`<tr><td><button type="button" class="company-button" data-action="company" ${attr('company',c.id)}>${companyLogo(c.name)}<span><strong>${esc(c.name)}</strong><small>${esc(c.domain || 'Website unverified')}</small></span></button></td>
+  return `<div class="table-wrap"><table class="company-table ranking-table"><colgroup><col class="company-col"><col><col class="signals-col"><col class="fit-col"><col class="watch-col"></colgroup><thead><tr><th scope="col">Company</th><th scope="col">${state.filter==='funding'?'Funding announcement':'Top role'}</th><th scope="col" class="signals-cell">Signals</th><th scope="col">Fit</th><th scope="col"><span class="visually-hidden">Watchlist</span></th></tr></thead><tbody>
+   ${rows.map(c=>`<tr><td><button type="button" class="company-button" data-action="company" ${attr('company',c.id)}><span><strong>${esc(c.name)}</strong><small>${esc(c.domain || 'Website unverified')}</small></span></button></td>
    <td>${state.filter==='funding'?`${ext(c.fundingUrl,c.fundingTitle)}<span class="role-small">${date(c.fundingDate)}${c.jobCount?' · '+c.jobCount+' open technical roles':''}</span>`:
      c.top?`${esc(c.top.title)}<span class="role-small">${esc(c.top.location.split(' · ')[0] || 'Location unspecified')}</span>`:'<span class="role-small">No verified posting</span>'}</td>
-   <td><div class="badges">${[...c.tags].sort((a,b)=>Number(/funding|founder|community|^\+/i.test(b))-Number(/funding|founder|community|^\+/i.test(a))).slice(0,2).map(badge).join('') || (c.jobCount ? badge(c.jobCount+' technical roles') : '')}</div></td>
+   <td class="signals-cell"><span class="row-signals">${esc(signals(c.tags).join(' · ') || (c.jobCount ? c.jobCount+' technical roles' : '—'))}</span></td>
    <td>${score(c.score)}</td><td>${watchButton(c)}</td></tr>`).join('')}</tbody></table></div>${paging(all.length,state.companyPage,'company-page')}`;
 }
 function rankings() {
-  return `<section class="panel" id="rankings" tabindex="-1">${state.page==='radar'?'<header class="panel-title"><div><h2>Startup rankings</h2><p>Ranked by your candidate profile and hiring signals</p></div></header>':''}
+  return `<section class="panel" id="rankings" tabindex="-1">${state.page==='radar'?'<header class="panel-title"><h2>Ranked companies</h2></header>':''}
   <div class="filters">${filters([['all','All companies'],['high','High fit'],['funding','Funded'],['founder','Founder-led'],['growth','Growing']],'company-filter',state.filter)}
   <span class="grow"></span><select id="company-sort" aria-label="Sort companies"><option value="fit" ${state.sort==='fit'?'selected':''}>Highest fit</option>${state.filter==='funding'?`<option value="funding-date" ${state.sort==='funding-date'?'selected':''}>Newest funding</option>`:''}<option value="roles" ${state.sort==='roles'?'selected':''}>Most open roles</option><option value="name" ${state.sort==='name'?'selected':''}>Company name</option></select></div>
   <div id="company-results" aria-live="polite">${companyRows()}</div></section>`;
 }
 function dashboard() {
-  return `<section class="hero" aria-labelledby="hero-title"><div class="hero-copy">
-    <h1 id="hero-title">Your startup radar</h1><p>See who’s hiring, who’s raised funding, and where your experience fits.</p>
-    <div class="hero-actions">${btn('jump','Explore companies','pale')}<div class="refresh-line"><span id="dashboard-refresh" role="status"></span><a href="#sources">Data sources</a></div></div>
-  </div><div class="radar-art" aria-hidden="true"><div class="radar-dial">${'<i class="blip"></i>'.repeat(5)}</div></div></section>
+  return `<div class="overview-header"><h1>Startup Radar</h1>
+    <div class="refresh-line"><span id="dashboard-refresh" role="status"></span><a href="#sources">Data sources</a></div>
+  </div>
   ${metrics()}<div class="columns">${rankings()}${feed()}</div>`;
 }
 function matchingJobs() {
@@ -535,10 +531,6 @@ async function handleAction(action, control) {
     $('#global-search').value='';
     updateResults();
     $('#global-search').focus();
-  }
-  if(action==='jump') {
-    $('#rankings').scrollIntoView({block:'start'});
-    $('#rankings').focus({preventScroll:true});
   }
   if(action==='close') closeDialog(control.closest('dialog'));
   if(action==='refresh') {
