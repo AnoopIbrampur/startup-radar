@@ -146,7 +146,9 @@ function currentCompanyRows() {
   }).sort((a,b)=> state.sort==='name' ? a.name.localeCompare(b.name) : state.sort==='roles' ? b.jobCount-a.jobCount || b.score-a.score : state.sort==='funding-date' ? (b.fundingDate||'').localeCompare(a.fundingDate||'') || b.score-a.score : b.score-a.score || a.name.localeCompare(b.name));
 }
 function filters(items, action, active) {
-  return items.map(([key,label])=>`<button type="button" class="filter" data-action="${action}" ${attr('value',key)} aria-pressed="${key===active}">${label}</button>`).join('');
+  const labels={'company-filter':'Company filters','role-filter':'Role filters','signal-filter':'Signal filters'};
+  return `<div class="segments" role="group" aria-label="${labels[action]}">
+  ${items.map(([key,label])=>`<button type="button" class="filter" data-action="${action}" ${attr('value',key)} aria-pressed="${key===active}">${label}</button>`).join('')}</div>`;
 }
 function paging(total, index, action, size=pageSize) {
   const start = index*size;
@@ -183,11 +185,9 @@ function rankings() {
 }
 function dashboard() {
   return `<section class="hero" aria-labelledby="hero-title"><div class="hero-copy">
-    <div class="hero-label">${icon('pulse')} PERSONAL HIRING INTELLIGENCE</div>
-    <h1 id="hero-title">Your startup radar</h1><p>Find teams that are hiring, track what’s changed, and see where your experience fits.</p>
-    ${btn('jump','Explore companies','pale')}
+    <h1 id="hero-title">Your startup radar</h1><p>See who’s hiring, who’s raised funding, and where your experience fits.</p>
+    <div class="hero-actions">${btn('jump','Explore companies','pale')}<div class="refresh-line"><span id="dashboard-refresh" role="status"></span><a href="#sources">Data sources</a></div></div>
   </div><div class="radar-art" aria-hidden="true"><div class="radar-dial">${'<i class="blip"></i>'.repeat(5)}</div></div></section>
-  <div class="refresh-line"><span id="dashboard-refresh" role="status"></span><a href="#sources">Data sources</a></div>
   ${metrics()}<div class="columns">${rankings()}${feed()}</div>`;
 }
 function matchingJobs() {
@@ -317,9 +317,96 @@ function roleDetail(j, selected) {
    ${j.visaQuote?`<p>Posting language “${esc(j.visaQuote)}”</p>`:''}
    <p>${ext(j.url,'Open original listing')}</p></details>`;
 }
+const compactSheet=matchMedia('(max-width: 710px)');
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let sheetOffset=0, sheetFrame=0, sheetTarget=0, drag=null;
+
+function placeSheet(offset) {
+  sheetOffset=offset;
+  detail.style.setProperty('--sheet-offset',`${offset}px`);
+}
+function settleSheet(target, velocity=0) {
+  cancelAnimationFrame(sheetFrame);
+  sheetTarget=target;
+  const start=sheetOffset-target;
+  const rate=2*Math.PI/0.31;
+  const spring=velocity+rate*start;
+  const began=performance.now();
+  function step(frame) {
+    const t=(frame-began)/1000;
+    const remaining=(start+spring*t)*Math.exp(-rate*t);
+    placeSheet(target+remaining);
+    if(Math.abs(remaining)>0.5 && t<0.5) sheetFrame=requestAnimationFrame(step);
+    else if(target>0) detail.close();
+    else placeSheet(0);
+  }
+  sheetFrame=requestAnimationFrame(step);
+}
+function closeDialog(dialog) {
+  if(dialog===detail&&compactSheet.matches&&!reducedMotion.matches) settleSheet(detail.offsetHeight+16);
+  else dialog.close();
+}
+detail.addEventListener('pointerdown',event=>{
+  if(!event.target.closest('.sheet-handle')||!compactSheet.matches||reducedMotion.matches||!event.isPrimary||event.button!==0) return;
+  cancelAnimationFrame(sheetFrame);
+  detail.setPointerCapture(event.pointerId);
+  drag={id:event.pointerId,startY:event.clientY,offset:sheetOffset,target:sheetTarget,active:false,samples:[[event.clientY,event.timeStamp]]};
+});
+detail.addEventListener('pointermove',event=>{
+  if(drag?.id!==event.pointerId) return;
+  const delta=event.clientY-drag.startY;
+  if(!drag.active&&Math.abs(delta)<8) return;
+  drag.active=true;
+  drag.samples.push([event.clientY,event.timeStamp]);
+  drag.samples=drag.samples.filter(([,time])=>time>=event.timeStamp-90);
+  const offset=drag.offset+delta;
+  placeSheet(offset>=0?offset:offset*0.35/(1+Math.abs(offset)/90));
+});
+function finishDrag(event) {
+  if(drag?.id!==event.pointerId) return;
+  const [previousY,previousTime]=drag.samples[0];
+  const elapsed=event.timeStamp-previousTime;
+  const velocity=elapsed>0?(event.clientY-previousY)*1000/elapsed:0;
+  const projected=sheetOffset+Math.max(-1000,Math.min(1000,velocity))*0.12;
+  const shouldClose=drag.active?projected>Math.min(128,detail.offsetHeight/3):drag.target>0;
+  drag=null;
+  if(detail.hasPointerCapture(event.pointerId)) detail.releasePointerCapture(event.pointerId);
+  if(event.type==='pointerup') settleSheet(shouldClose?detail.offsetHeight+16:0,velocity);
+  else settleSheet(0);
+}
+detail.addEventListener('pointerup',finishDrag);
+detail.addEventListener('pointercancel',finishDrag);
+detail.addEventListener('lostpointercapture',finishDrag);
+detail.addEventListener('close',()=>{
+  cancelAnimationFrame(sheetFrame);
+  placeSheet(0);
+  sheetTarget=0;
+  drag=null;
+});
+for(const preference of [compactSheet,reducedMotion]) {
+  preference.addEventListener('change',()=>{
+    cancelAnimationFrame(sheetFrame);
+    if(drag&&detail.hasPointerCapture(drag.id)) detail.releasePointerCapture(drag.id);
+    drag=null;
+    sheetTarget=0;
+    placeSheet(0);
+  });
+}
+
 function showDialog(dialog, markup) {
-  dialog.innerHTML=markup;
-  if(!dialog.open) dialog.showModal();
+  const restoreFocus=dialog.open&&dialog.contains(document.activeElement);
+  const handle=dialog===detail?'<div class="sheet-handle" aria-hidden="true"></div>':'';
+  dialog.innerHTML=handle+markup;
+  const heading=$('h2',dialog);
+  heading.id=dialog.id+'-title';
+  dialog.setAttribute('aria-labelledby',heading.id);
+  if(!dialog.open) {
+    dialog.showModal();
+    if(dialog===detail&&compactSheet.matches&&!reducedMotion.matches) {
+      placeSheet(40);
+      settleSheet(0);
+    }
+  } else if(restoreFocus) $('[data-action="close"]',dialog).focus({preventScroll:true});
 }
 async function showCompany(companyId, jobId='') {
   state.selected=companyId;
@@ -453,7 +540,7 @@ async function handleAction(action, control) {
     $('#rankings').scrollIntoView({block:'start'});
     $('#rankings').focus({preventScroll:true});
   }
-  if(action==='close') control.closest('dialog').close();
+  if(action==='close') closeDialog(control.closest('dialog'));
   if(action==='refresh') {
     await api('sync',{});
     clearTimeout(refreshTimer);
